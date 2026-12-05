@@ -1,0 +1,19 @@
+{
+  "name": "lyric-constellations",
+  "version": "1.0.0",
+  "description": "A transparent desktop lyric constellation visualizer",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "40.10.2"
+  },
+  "allowScripts": {
+    "electron@40.10.2": true
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "ws": "^8.23.1"
+  }
+}
