@@ -7,23 +7,34 @@ const {
   shell
 } = require("electron");
 const crypto = require("crypto");
+const { spawn } = require("child_process");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+const { createYouTubeBridge } = require("./youtube-bridge.cjs");
 
-require("dotenv").config();
+if (process.platform === "win32" && process.env.LOCALAPPDATA) {
+  const sessionDataPath = path.join(
+    process.env.LOCALAPPDATA,
+    app.getName(),
+    "Session Data"
+  );
+  fs.mkdirSync(sessionDataPath, { recursive: true });
+  app.setPath("sessionData", sessionDataPath);
+}
+
+require("dotenv").config({ path: path.join(__dirname, "..", ".env") });
 
 const SPOTIFY_CLIENT_ID = process.env.SPOTIFY_CLIENT_ID;
 const SPOTIFY_REDIRECT_URI = process.env.SPOTIFY_REDIRECT_URI;
-
-console.log("Client ID:", SPOTIFY_CLIENT_ID);
-console.log("Redirect URI:", SPOTIFY_REDIRECT_URI);
+const SPOTIFY_CALLBACK_URI = "http://127.0.0.1:8888/callback";
 const SPOTIFY_API_URL = "https://api.spotify.com/v1/me/player";
 const SPOTIFY_TOKEN_URL = "https://accounts.spotify.com/api/token";
 const SPOTIFY_AUTH_URL = "https://accounts.spotify.com/authorize";
 const SPOTIFY_SCOPES =
   "user-read-playback-state user-read-currently-playing";
 const DEFAULT_POLL_INTERVAL_MS = 3500;
+const BROWSER_BRIDGE_PORT = 38124;
 
 let mainWindow = null;
 let spotifyModeActive = false;
@@ -34,6 +45,42 @@ let accessTokenExpiresAt = 0;
 let authInProgress = false;
 let authSession = null;
 let spotifyClock = null;
+let spotifyAppMonitor = null;
+let spotifyAppActive = false;
+let spotifyAppTrackId = "";
+let browserBridgeServer = null;
+let browserBridgeStatus = "Starting the local browser bridge.";
+const browserPlaybackSources = {
+  youtube: {
+    name: "YouTube",
+    playbackChannel: "youtube:playback",
+    statusChannel: "youtube:status",
+    videoId: "",
+    staleTimer: null
+  },
+  "spotify-web": {
+    name: "Spotify",
+    playbackChannel: "spotify-web:playback",
+    statusChannel: "spotify-web:status",
+    videoId: "",
+    staleTimer: null
+  }
+};
+
+function getSpotifyConfigurationError() {
+  if (
+    !SPOTIFY_CLIENT_ID ||
+    SPOTIFY_CLIENT_ID === "REPLACE_WITH_SPOTIFY_CLIENT_ID"
+  ) {
+    return "Spotify is not configured. Copy .env.example to .env and set SPOTIFY_CLIENT_ID.";
+  }
+
+  if (SPOTIFY_REDIRECT_URI !== SPOTIFY_CALLBACK_URI) {
+    return `Set SPOTIFY_REDIRECT_URI to ${SPOTIFY_CALLBACK_URI} in .env and register it in your Spotify app.`;
+  }
+
+  return "";
+}
 
 function getRefreshTokenPath() {
   return path.join(app.getPath("userData"), "spotify-refresh-token.enc");
@@ -57,6 +104,284 @@ function publishPlayback(data) {
   sendToRenderer("spotify:playback", data);
 }
 
+function publishBrowserUnavailable(source, message) {
+  const state = browserPlaybackSources[source];
+  if (!state) return;
+
+  if (state.staleTimer !== null) {
+    clearTimeout(state.staleTimer);
+    state.staleTimer = null;
+  }
+  state.videoId = "";
+  sendToRenderer(state.playbackChannel, {
+    item: null,
+    currently_playing_type: "none",
+    is_playing: false,
+    progress_ms: null,
+    can_render: false,
+    message
+  });
+  sendToRenderer(state.statusChannel, {
+    state: "waiting",
+    message
+  });
+}
+
+function handleBrowserPlayback(payload, source) {
+  const state = browserPlaybackSources[source];
+  if (!state) return;
+
+  if (!payload) {
+    publishBrowserUnavailable(
+      source,
+      `No ${state.name} playback is detected in a browser tab.`
+    );
+    return;
+  }
+
+  const durationMs = Math.round(payload.duration * 1000);
+  const progressMs = Math.min(
+    Math.round(payload.currentTime * 1000),
+    durationMs || Number.MAX_SAFE_INTEGER
+  );
+  const item = {
+    id: `${source}:${payload.videoId}`,
+    name: payload.title,
+    artists: payload.artist ? [payload.artist] : [],
+    album: state.name,
+    duration_ms: durationMs
+  };
+
+  sendToRenderer(state.playbackChannel, {
+    item,
+    currently_playing_type: "track",
+    is_playing: payload.isPlaying,
+    progress_ms: progressMs,
+    received_at: Date.now(),
+    can_render: durationMs > 0,
+    message: durationMs > 0
+      ? ""
+      : "Waiting for YouTube to report the video duration."
+  });
+
+  if (state.videoId !== payload.videoId) {
+    state.videoId = payload.videoId;
+    sendToRenderer(state.statusChannel, {
+      state: "connected",
+      message: `${state.name} browser playback detected.`
+    });
+  }
+
+  if (state.staleTimer !== null) clearTimeout(state.staleTimer);
+  state.staleTimer = setTimeout(() => {
+    publishBrowserUnavailable(
+      source,
+      `No recent ${state.name} playback detected. Keep its browser tab open.`
+    );
+  }, 5000);
+}
+
+function startBrowserBridge() {
+  browserBridgeServer = createYouTubeBridge(handleBrowserPlayback);
+  browserBridgeServer.on("listening", () => {
+    browserBridgeStatus = "Local browser bridge is ready.";
+    sendToRenderer("youtube:status", {
+      state: "ready",
+      message: browserBridgeStatus
+    });
+  });
+  browserBridgeServer.on("error", error => {
+    browserBridgeStatus = `Could not start the local browser bridge: ${error.message}`;
+    console.error(browserBridgeStatus);
+    sendToRenderer("youtube:status", {
+      state: "error",
+      message: browserBridgeStatus
+    });
+  });
+  browserBridgeServer.listen(BROWSER_BRIDGE_PORT, "127.0.0.1");
+}
+
+function publishSpotifyAppUnavailable(message, state = "waiting") {
+  spotifyAppTrackId = "";
+  sendToRenderer("spotify-app:playback", {
+    item: null,
+    currently_playing_type: "none",
+    is_playing: false,
+    progress_ms: null,
+    can_render: false,
+    message
+  });
+  sendToRenderer("spotify-app:status", { state, message });
+}
+
+function handleSpotifyAppData(data) {
+  if (!spotifyAppActive) return;
+
+  if (data?.state === "unavailable") {
+    publishSpotifyAppUnavailable(
+      "No Spotify desktop playback session is active."
+    );
+    return;
+  }
+
+  if (data?.state === "error") {
+    const message = String(data.message || "Windows media monitoring failed.");
+    console.error("Spotify desktop media monitor failed:", message);
+    publishSpotifyAppUnavailable(message, "error");
+    return;
+  }
+
+  if (
+    typeof data?.trackId !== "string" ||
+    !/^[\w-]{1,128}$/.test(data.trackId) ||
+    typeof data.title !== "string" ||
+    !data.title.trim() ||
+    data.title.length > 500 ||
+    typeof data.artist !== "string" ||
+    data.artist.length > 300 ||
+    typeof data.album !== "string" ||
+    data.album.length > 500 ||
+    !Number.isFinite(data.currentTime) ||
+    data.currentTime < 0 ||
+    !Number.isFinite(data.duration) ||
+    data.duration < 0 ||
+    typeof data.isPlaying !== "boolean"
+  ) {
+    const message = "Windows returned invalid Spotify playback data.";
+    console.error(message);
+    publishSpotifyAppUnavailable(message, "error");
+    return;
+  }
+
+  const durationMs = Math.round(data.duration * 1000);
+  const item = {
+    id: `spotify-app:${data.trackId}`,
+    name: data.title,
+    artists: data.artist ? [data.artist] : [],
+    album: data.album || "Spotify",
+    duration_ms: durationMs
+  };
+  const progressMs = Math.min(
+    Math.round(data.currentTime * 1000),
+    durationMs || Number.MAX_SAFE_INTEGER
+  );
+
+  sendToRenderer("spotify-app:playback", {
+    item,
+    currently_playing_type: "track",
+    is_playing: data.isPlaying,
+    progress_ms: progressMs,
+    received_at: Date.now(),
+    can_render: durationMs > 0,
+    message: durationMs > 0
+      ? ""
+      : "Windows hasn't reported the Spotify track duration yet."
+  });
+
+  if (spotifyAppTrackId !== data.trackId) {
+    spotifyAppTrackId = data.trackId;
+    sendToRenderer("spotify-app:status", {
+      state: "connected",
+      message: "Spotify desktop playback detected."
+    });
+  }
+}
+
+function startSpotifyAppMonitor() {
+  if (process.platform !== "win32") {
+    return {
+      active: false,
+      message: "Spotify desktop monitoring is currently available only on Windows."
+    };
+  }
+
+  if (spotifyAppMonitor) return { active: true };
+
+  spotifyAppActive = true;
+  sendToRenderer("spotify-app:status", {
+    state: "connecting",
+    message: "Connecting to the Windows Spotify media session…"
+  });
+
+  const monitor = spawn("powershell.exe", [
+    "-NoLogo",
+    "-NoProfile",
+    "-NonInteractive",
+    "-Command",
+    fs.readFileSync(
+      path.join(__dirname, "spotify-desktop-monitor.ps1"),
+      "utf8"
+    )
+  ], {
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"]
+  });
+  spotifyAppMonitor = monitor;
+  monitor.stdout.setEncoding("utf8");
+  let outputBuffer = "";
+  monitor.stdout.on("data", chunk => {
+    outputBuffer += chunk;
+    let newlineIndex = outputBuffer.indexOf("\n");
+    while (newlineIndex !== -1) {
+      const line = outputBuffer.slice(0, newlineIndex).trim();
+      outputBuffer = outputBuffer.slice(newlineIndex + 1);
+      newlineIndex = outputBuffer.indexOf("\n");
+      if (!line) continue;
+
+      try {
+        handleSpotifyAppData(JSON.parse(line));
+      } catch (error) {
+        console.error("Could not read Windows Spotify media data:", error);
+        publishSpotifyAppUnavailable(
+          "Could not read the Windows Spotify media session.",
+          "error"
+        );
+      }
+    }
+
+    if (outputBuffer.length > 16384) {
+      outputBuffer = "";
+      const message = "Windows Spotify media monitor returned an oversized message.";
+      console.error(message);
+      publishSpotifyAppUnavailable(message, "error");
+    }
+  });
+  monitor.stderr.setEncoding("utf8");
+  monitor.stderr.on("data", chunk => {
+    console.error("Spotify desktop media monitor:", chunk.trim());
+  });
+  monitor.on("error", error => {
+    if (spotifyAppMonitor !== monitor) return;
+    spotifyAppMonitor = null;
+    publishSpotifyAppUnavailable(
+      `Could not start Windows Spotify monitoring: ${error.message}`,
+      "error"
+    );
+  });
+  monitor.on("exit", code => {
+    if (spotifyAppMonitor !== monitor) return;
+    spotifyAppMonitor = null;
+    if (spotifyAppActive) {
+      publishSpotifyAppUnavailable(
+        `Windows Spotify monitoring stopped unexpectedly (exit code ${code}).`,
+        "error"
+      );
+    }
+  });
+
+  return { active: true };
+}
+
+function stopSpotifyAppMonitor() {
+  spotifyAppActive = false;
+  spotifyAppTrackId = "";
+  const monitor = spotifyAppMonitor;
+  spotifyAppMonitor = null;
+  if (monitor && monitor.exitCode === null) {
+    monitor.kill();
+  }
+}
+
 function readRefreshToken() {
   const tokenPath = getRefreshTokenPath();
 
@@ -72,10 +397,12 @@ function readRefreshToken() {
 
   try {
     return safeStorage.decryptString(fs.readFileSync(tokenPath));
-  } catch (error) {
-    throw new Error(
-      `Could not decrypt the saved Spotify login: ${error.message}`
+  } catch {
+    const error = new Error(
+      "The saved Spotify login could not be decrypted. Connect Spotify again."
     );
+    error.code = "SPOTIFY_TOKEN_DECRYPT_FAILED";
+    throw error;
   }
 }
 
@@ -174,11 +501,21 @@ async function requestSpotifyToken(parameters) {
 }
 
 async function refreshAccessToken() {
+  const configurationError = getSpotifyConfigurationError();
+  if (configurationError) {
+    throw new Error(configurationError);
+  }
+
   let refreshToken;
 
   try {
     refreshToken = readRefreshToken();
   } catch (error) {
+    if (error.code === "SPOTIFY_TOKEN_DECRYPT_FAILED") {
+      expireSpotifyLogin(error.message);
+      return "";
+    }
+
     publishStatus("error", error.message);
     throw error;
   }
@@ -356,13 +693,9 @@ function createAuthCallbackServer(expectedState) {
 }
 
 async function authorizeSpotify() {
-  if (
-    !SPOTIFY_CLIENT_ID ||
-    SPOTIFY_CLIENT_ID === "REPLACE_WITH_SPOTIFY_CLIENT_ID"
-  ) {
-    throw new Error(
-      "Set SPOTIFY_CLIENT_ID in electron/main.cjs before connecting Spotify."
-    );
+  const configurationError = getSpotifyConfigurationError();
+  if (configurationError) {
+    throw new Error(configurationError);
   }
 
   const verifier = crypto.randomBytes(64).toString("base64url");
@@ -688,6 +1021,7 @@ function createWindow() {
     mainWindow = null;
     spotifyModeActive = false;
     stopSpotifyPolling();
+    stopSpotifyAppMonitor();
   });
 }
 
@@ -751,6 +1085,18 @@ ipcMain.handle("spotify:set-active", async (event, active) => {
     return { active: false };
   }
 
+  const configurationError = getSpotifyConfigurationError();
+  if (configurationError) {
+    spotifyModeActive = false;
+    stopSpotifyPolling();
+    publishStatus("not-configured", configurationError);
+    return {
+      active: false,
+      needsConfiguration: true,
+      message: configurationError
+    };
+  }
+
   try {
     const token = await getAccessToken();
 
@@ -766,6 +1112,19 @@ ipcMain.handle("spotify:set-active", async (event, active) => {
   }
 });
 
+ipcMain.handle("spotify-app:set-active", (event, active) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    throw new Error("Spotify desktop mode was changed by an unknown renderer.");
+  }
+
+  if (Boolean(active)) {
+    return startSpotifyAppMonitor();
+  }
+
+  stopSpotifyAppMonitor();
+  return { active: false };
+});
+
 ipcMain.handle("music:set-interactive", (event, interactive) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) {
     throw new Error("Mouse interaction was requested by an unknown renderer.");
@@ -777,16 +1136,24 @@ ipcMain.handle("music:set-interactive", (event, interactive) => {
   return true;
 });
 
+ipcMain.handle("youtube:get-bridge-status", event => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) {
+    throw new Error("YouTube bridge status was requested by an unknown renderer.");
+  }
+  return browserBridgeStatus;
+});
+
 app.whenReady().then(() => {
+  startBrowserBridge();
   createWindow();
 
   const registered = globalShortcut.register(
-    "CommandOrControl+Shift+L",
+    "CommandOrControl+Alt+Shift+L",
     () => sendToRenderer("music:toggle-tab")
   );
 
   if (!registered) {
-    console.error("Could not register Ctrl+Shift+L for the music tab.");
+    console.error("Could not register Ctrl+Alt+Shift+L for the music tab.");
   }
 
   app.on("activate", () => {
@@ -802,7 +1169,12 @@ app.whenReady().then(() => {
 app.on("will-quit", () => {
   spotifyModeActive = false;
   stopSpotifyPolling();
+  stopSpotifyAppMonitor();
   authSession?.close();
+  Object.values(browserPlaybackSources).forEach(source => {
+    if (source.staleTimer !== null) clearTimeout(source.staleTimer);
+  });
+  browserBridgeServer?.close();
   globalShortcut.unregisterAll();
 });
 

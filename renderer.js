@@ -8,18 +8,40 @@
   const panel = document.getElementById("music-panel");
   const statusText = document.getElementById("status");
   const spotifyLyricsStatus = document.getElementById("spotify-lyrics-status");
+  const spotifyAppLyricsStatus = document.getElementById("spotify-app-lyrics-status");
+  const spotifyWebLyricsStatus = document.getElementById("spotify-web-lyrics-status");
+  const youtubeLyricsStatus = document.getElementById("youtube-lyrics-status");
   const localLyricsStatus = document.getElementById("local-lyrics-status");
   const spotifyMatches = document.getElementById("spotify-match-list");
+  const spotifyAppMatches = document.getElementById("spotify-app-match-list");
+  const spotifyWebMatches = document.getElementById("spotify-web-match-list");
+  const youtubeMatches = document.getElementById("youtube-match-list");
   const localMatches = document.getElementById("local-match-list");
 
-  let mode = "spotify";
+  let mode = "spotify-app";
   let spotifyTrack = null;
+  let spotifyAppTrack = null;
+  let spotifyWebTrack = null;
+  let youtubeTrack = null;
   let localTrack = null;
   let spotifyBundle = null;
-  let spotifyRequestedTrackId = "";
+  let spotifyAppBundle = null;
+  let spotifyWebBundle = null;
+  let youtubeBundle = null;
   let localBundle = null;
-  let spotifyLookup = 0;
-  let localLookup = 0;
+  const requestedTrackIds = {
+    spotify: "",
+    "spotify-app": "",
+    "spotify-web": "",
+    youtube: ""
+  };
+  const lyricLookups = {
+    spotify: 0,
+    "spotify-app": 0,
+    "spotify-web": 0,
+    youtube: 0,
+    local: 0
+  };
   let localObjectUrl = "";
   let renderRequest = null;
   let localSeeked = false;
@@ -42,8 +64,63 @@
     return `${minutes}:${String(time % 60).padStart(2, "0")}`;
   }
 
+  function sourceTrack(source) {
+    if (source === "spotify") return spotifyTrack;
+    if (source === "spotify-app") return spotifyAppTrack;
+    if (source === "spotify-web") return spotifyWebTrack;
+    if (source === "youtube") return youtubeTrack;
+    return localTrack;
+  }
+
+  function sourceBundle(source) {
+    if (source === "spotify") return spotifyBundle;
+    if (source === "spotify-app") return spotifyAppBundle;
+    if (source === "spotify-web") return spotifyWebBundle;
+    if (source === "youtube") return youtubeBundle;
+    return localBundle;
+  }
+
+  function setSourceBundle(source, bundle) {
+    if (source === "spotify") spotifyBundle = bundle;
+    else if (source === "spotify-app") spotifyAppBundle = bundle;
+    else if (source === "spotify-web") spotifyWebBundle = bundle;
+    else if (source === "youtube") youtubeBundle = bundle;
+    else localBundle = bundle;
+  }
+
+  function sourceStatus(source) {
+    if (source === "spotify") return spotifyLyricsStatus;
+    if (source === "spotify-app") return spotifyAppLyricsStatus;
+    if (source === "spotify-web") return spotifyWebLyricsStatus;
+    if (source === "youtube") return youtubeLyricsStatus;
+    return localLyricsStatus;
+  }
+
+  function sourceMatches(source) {
+    if (source === "spotify") return spotifyMatches;
+    if (source === "spotify-app") return spotifyAppMatches;
+    if (source === "spotify-web") return spotifyWebMatches;
+    if (source === "youtube") return youtubeMatches;
+    return localMatches;
+  }
+
+  function setSourceTrack(source, track) {
+    if (source === "spotify") spotifyTrack = track;
+    else if (source === "spotify-app") spotifyAppTrack = track;
+    else if (source === "spotify-web") spotifyWebTrack = track;
+    else if (source === "youtube") youtubeTrack = track;
+    else localTrack = track;
+  }
+
+  function updateExternalClock(source, playback) {
+    if (source === "spotify") return PlaybackClock.updateSpotify(playback);
+    if (source === "spotify-app") return PlaybackClock.updateSpotifyApp(playback);
+    if (source === "spotify-web") return PlaybackClock.updateSpotifyWeb(playback);
+    return PlaybackClock.updateYouTube(playback);
+  }
+
   function updateOffset(source) {
-    const track = source === "spotify" ? spotifyTrack : localTrack;
+    const track = sourceTrack(source);
     const id = track?.id || track?.cacheId || "";
     const offset = LyricService.getOffset(id);
     document.getElementById(`${source}-offset`).textContent =
@@ -51,29 +128,37 @@
   }
 
   function currentBundle() {
-    return mode === "spotify" ? spotifyBundle : localBundle;
+    return sourceBundle(mode);
   }
 
   function currentTrack() {
-    return mode === "spotify" ? spotifyTrack : localTrack;
+    return sourceTrack(mode);
   }
 
   function currentLyricsStatus() {
-    return mode === "spotify" ? spotifyLyricsStatus : localLyricsStatus;
+    return sourceStatus(mode);
   }
 
   function currentMatchList() {
-    return mode === "spotify" ? spotifyMatches : localMatches;
+    return sourceMatches(mode);
   }
 
   function updateLyricsStatus(source, bundle, fallback) {
-    const target = source === "spotify" ? spotifyLyricsStatus : localLyricsStatus;
-    const wrongLink = document.getElementById(
-      source === "spotify" ? "wrong-lyrics" : "wrong-local-lyrics"
-    );
-    const retry = document.getElementById(
-      source === "spotify" ? "spotify-retry" : "local-retry"
-    );
+    const target = sourceStatus(source);
+    const wrongLink = document.getElementById({
+      spotify: "wrong-lyrics",
+      "spotify-app": "wrong-spotify-app-lyrics",
+      "spotify-web": "wrong-spotify-web-lyrics",
+      youtube: "wrong-youtube-lyrics",
+      local: "wrong-local-lyrics"
+    }[source]);
+    const retry = document.getElementById({
+      spotify: "spotify-retry",
+      "spotify-app": "spotify-app-retry",
+      "spotify-web": "spotify-web-retry",
+      youtube: "youtube-retry",
+      local: "local-retry"
+    }[source]);
 
     if (!bundle) {
       target.textContent = fallback || "Waiting for playback.";
@@ -99,11 +184,10 @@
   }
 
   function setSourceLyrics(source, bundle) {
-    const track = source === "spotify" ? spotifyTrack : localTrack;
-    if (source === "spotify") spotifyBundle = bundle;
-    else localBundle = bundle;
+    const track = sourceTrack(source);
+    setSourceBundle(source, bundle);
 
-    const duration = source === "spotify"
+    const duration = source !== "local"
       ? Number(track?.duration_ms || 0) / 1000
       : Number.isFinite(audio.duration) ? audio.duration : 0;
     if (bundle.status === "found") {
@@ -122,14 +206,15 @@
   }
 
   function lyricTrack(source) {
-    if (source === "spotify") {
-      if (!spotifyTrack) return null;
+    if (source !== "local") {
+      const track = sourceTrack(source);
+      if (!track) return null;
       return {
-        id: spotifyTrack.id,
-        title: spotifyTrack.name,
-        artists: spotifyTrack.artists,
-        album: spotifyTrack.album,
-        duration_ms: spotifyTrack.duration_ms
+        id: track.id,
+        title: track.name,
+        artists: track.artists,
+        album: track.album,
+        duration_ms: track.duration_ms
       };
     }
 
@@ -151,26 +236,33 @@
       return;
     }
 
-    const requestId = source === "spotify" ? ++spotifyLookup : ++localLookup;
-    const status = source === "spotify" ? spotifyLyricsStatus : localLyricsStatus;
+    const requestId = ++lyricLookups[source];
+    const status = sourceStatus(source);
     status.textContent = "Finding synced lyrics…";
     try {
       const bundle = await LyricService.fetchLyrics(track, options || {});
-      const latestRequest = source === "spotify" ? spotifyLookup : localLookup;
-      const activeId = source === "spotify"
-        ? spotifyTrack?.id
-        : localTrack?.cacheId;
+      const latestRequest = lyricLookups[source];
+      const activeTrack = sourceTrack(source);
+      const activeId = source === "local"
+        ? activeTrack?.cacheId
+        : activeTrack?.id;
       if (requestId !== latestRequest || activeId !== (track.id || track.cacheId)) {
         return;
       }
       if (mode !== source) {
-        if (source === "spotify") spotifyBundle = bundle;
-        else localBundle = bundle;
+        setSourceBundle(source, bundle);
         updateLyricsStatus(source, bundle);
         return;
       }
       setSourceLyrics(source, bundle);
     } catch (error) {
+      const activeTrack = sourceTrack(source);
+      const activeId = source === "local"
+        ? activeTrack?.cacheId
+        : activeTrack?.id;
+      if (requestId !== lyricLookups[source] || activeId !== (track.id || track.cacheId)) {
+        return;
+      }
       console.error("Could not find lyrics:", error);
       const bundle = {
         status: "not-found",
@@ -184,7 +276,7 @@
   }
 
   function renderMatches(source, matches) {
-    const list = source === "spotify" ? spotifyMatches : localMatches;
+    const list = sourceMatches(source);
     list.replaceChildren();
     (matches || []).forEach(match => {
       const button = document.createElement("button");
@@ -210,12 +302,11 @@
   async function showOtherMatches(source) {
     const track = lyricTrack(source);
     if (!track) return;
-    const status = source === "spotify" ? spotifyLyricsStatus : localLyricsStatus;
+    const status = sourceStatus(source);
     status.textContent = "Searching other synced matches…";
     try {
       const matches = await LyricService.searchMatches(track);
-      const currentMatchId = (source === "spotify" ? spotifyBundle : localBundle)
-        ?.match?.id;
+      const currentMatchId = sourceBundle(source)?.match?.id;
       const alternatives = matches.filter(match =>
         String(match.id) !== String(currentMatchId)
       );
@@ -254,7 +345,7 @@
     if (currentBundle()?.status === "found") {
       Constellation.render(clock.position + offset, { seeked });
     }
-    updateSpotifyProgress(clock);
+    updatePlaybackProgress(clock);
     if (clock.playing) {
       renderRequest = requestAnimationFrame(renderFrame);
     } else {
@@ -283,27 +374,29 @@
     if (currentBundle()?.status === "found") {
       Constellation.render(clock.position + offset, { seeked: Boolean(seeked) });
     }
-    updateSpotifyProgress(clock);
+    updatePlaybackProgress(clock);
   }
 
-  function updateSpotifyProgress(clock) {
-    if (mode !== "spotify" || !spotifyTrack) return;
-    const duration = Number(spotifyTrack.duration_ms || 0) / 1000;
+  function updatePlaybackProgress(clock) {
+    if (mode === "local") return;
+    const track = sourceTrack(mode);
+    const prefix = mode;
+    const duration = Number(track?.duration_ms || 0) / 1000;
     const position = clock.valid ? Math.min(clock.position, duration || clock.position) : 0;
-    document.getElementById("spotify-current-time").textContent = formatTime(position);
-    document.getElementById("spotify-duration").textContent = formatTime(duration);
-    document.getElementById("spotify-progress-fill").style.width =
+    document.getElementById(`${prefix}-current-time`).textContent = formatTime(position);
+    document.getElementById(`${prefix}-duration`).textContent = formatTime(duration);
+    document.getElementById(`${prefix}-progress-fill`).style.width =
       `${duration > 0 ? Math.max(0, Math.min(100, position / duration * 100)) : 0}%`;
   }
 
-  function updateSpotifyTrackCard(item) {
-    document.getElementById("spotify-track-title").textContent =
+  function updateExternalTrackCard(source, item) {
+    document.getElementById(`${source}-track-title`).textContent =
       item?.name || "No track playing";
-    document.getElementById("spotify-track-artist").textContent =
+    document.getElementById(`${source}-track-artist`).textContent =
       Array.isArray(item?.artists) ? item.artists.join(", ") : "";
-    document.getElementById("spotify-track-album").textContent =
+    document.getElementById(`${source}-track-album`).textContent =
       item?.album || "";
-    document.getElementById("spotify-playback-state").textContent =
+    document.getElementById(`${source}-playback-state`).textContent =
       item ? (item.is_playing ? "Playing" : "Paused") : "Waiting";
   }
 
@@ -329,64 +422,75 @@
     }
   }
 
-  function handleSpotifyPlayback(data) {
-    if (mode !== "spotify") return;
+  function updateBrowserStatus(source, data) {
+    const message = typeof data === "string" ? data : String(data?.message || "");
+    if (message && (!sourceTrack(source) || data?.state === "error")) {
+      sourceStatus(source).textContent = message;
+    }
+  }
+
+  function updateYouTubeStatus(data) {
+    updateBrowserStatus("youtube", data);
+  }
+
+  function handleExternalPlayback(source, data) {
+    if (mode !== source) return;
     const item = data?.item || null;
 
-    if (!item || data.currently_playing_type !== "track" || !data.can_render) {
+    if (!item || !item.id || !data.can_render) {
       if (item) {
-        spotifyTrack = {
+        setSourceTrack(source, {
           ...item,
           is_playing: Boolean(data.is_playing)
-        };
-        updateSpotifyTrackCard(spotifyTrack);
+        });
+        updateExternalTrackCard(source, sourceTrack(source));
       } else {
-        spotifyTrack = null;
-        updateSpotifyTrackCard(null);
+        setSourceTrack(source, null);
+        updateExternalTrackCard(source, null);
       }
-      spotifyBundle = null;
-      spotifyRequestedTrackId = "";
-      spotifyLookup++;
+      setSourceBundle(source, null);
+      requestedTrackIds[source] = "";
+      lyricLookups[source]++;
       Constellation.clear();
-      PlaybackClock.updateSpotify(data);
+      updateExternalClock(source, data);
       document.body.classList.remove("lyrics-active");
       stopRenderLoop();
       const message = data?.message || "Playback position unavailable.";
-      updateLyricsStatus("spotify", null, message);
-      updateSpotifyProgress({ valid: false, position: 0 });
+      updateLyricsStatus(source, null, message);
+      updatePlaybackProgress({ valid: false, position: 0 });
       return;
     }
 
-    const changed = spotifyTrack?.id !== item.id;
-    spotifyTrack = {
+    const changed = sourceTrack(source)?.id !== item.id;
+    setSourceTrack(source, {
       ...item,
       is_playing: Boolean(data.is_playing)
-    };
-    updateSpotifyTrackCard(spotifyTrack);
-    const clockResult = PlaybackClock.updateSpotify(data);
+    });
+    updateExternalTrackCard(source, sourceTrack(source));
+    const clockResult = updateExternalClock(source, data);
 
     if (changed) {
-      spotifyBundle = null;
-      spotifyRequestedTrackId = "";
-      spotifyLookup++;
+      setSourceBundle(source, null);
+      requestedTrackIds[source] = "";
+      lyricLookups[source]++;
       Constellation.beginTrackChange(Number(data.progress_ms || 0) / 1000);
-      updateOffset("spotify");
-      updateLyricsStatus("spotify", null, "Finding synced lyrics…");
+      updateOffset(source);
+      updateLyricsStatus(source, null, "Finding synced lyrics…");
     }
 
     if (
-      spotifyBundle?.status !== "found" &&
-      spotifyRequestedTrackId !== item.id
+      sourceBundle(source)?.status !== "found" &&
+      requestedTrackIds[source] !== item.id
     ) {
-      spotifyRequestedTrackId = item.id;
-      void loadLyrics("spotify");
+      requestedTrackIds[source] = item.id;
+      void loadLyrics(source);
     }
 
     if (data.is_playing) {
       updateAnimationState();
       if (clockResult.seeked && currentBundle()?.status === "found") {
         const clock = PlaybackClock.read();
-        const offset = LyricService.getOffset(spotifyTrack.id) / 1000;
+        const offset = LyricService.getOffset(sourceTrack(source).id) / 1000;
         Constellation.render(clock.position + offset, { seeked: true });
       }
     } else {
@@ -394,6 +498,34 @@
       updateAnimationState();
       renderPausedFrame(clockResult.seeked);
     }
+  }
+
+  function handleSpotifyPlayback(data) {
+    handleExternalPlayback("spotify", {
+      ...data,
+      can_render: data?.currently_playing_type === "track" && data?.can_render
+    });
+  }
+
+  function handleSpotifyAppPlayback(data) {
+    handleExternalPlayback("spotify-app", {
+      ...data,
+      can_render: data?.currently_playing_type === "track" && data?.can_render
+    });
+  }
+
+  function handleSpotifyWebPlayback(data) {
+    handleExternalPlayback("spotify-web", {
+      ...data,
+      can_render: Boolean(data?.item?.id && data?.can_render)
+    });
+  }
+
+  function handleYouTubePlayback(data) {
+    handleExternalPlayback("youtube", {
+      ...data,
+      can_render: Boolean(data?.item?.id && data?.can_render)
+    });
   }
 
   function makeLocalTrackId(file) {
@@ -427,7 +559,7 @@
     updateOffset("local");
     if (previousId && previousId !== cacheId) {
       localBundle = null;
-      localLookup++;
+      lyricLookups.local++;
       Constellation.clear();
       updateLyricsStatus("local", null, "Find synced lyrics for this track.");
     }
@@ -497,7 +629,7 @@
   }
 
   async function setMode(nextMode) {
-    if (nextMode !== "spotify" && nextMode !== "local") return;
+    if (!["spotify", "spotify-app", "spotify-web", "youtube", "local"].includes(nextMode)) return;
     mode = nextMode;
     document.querySelectorAll(".mode-tab").forEach(button => {
       const selected = button.dataset.mode === mode;
@@ -505,6 +637,9 @@
       button.setAttribute("aria-pressed", String(selected));
     });
     document.getElementById("spotify-mode-panel").hidden = mode !== "spotify";
+    document.getElementById("spotify-app-mode-panel").hidden = mode !== "spotify-app";
+    document.getElementById("spotify-web-mode-panel").hidden = mode !== "spotify-web";
+    document.getElementById("youtube-mode-panel").hidden = mode !== "youtube";
     document.getElementById("local-mode-panel").hidden = mode !== "local";
     stopRenderLoop();
     document.body.classList.remove("lyrics-active");
@@ -512,11 +647,16 @@
 
     if (mode === "spotify") {
       audio.pause();
+      try {
+        await bridge.setSpotifyAppActive(false);
+      } catch (error) {
+        console.error("Could not stop Spotify desktop monitoring:", error);
+      }
       PlaybackClock.setSource("spotify");
       try {
         const result = await bridge.setSpotifyActive(true);
-        if (result?.needsAuthentication) {
-          spotifyLyricsStatus.textContent = "Connect Spotify to begin.";
+        if (result?.needsConfiguration) {
+          spotifyLyricsStatus.textContent = result.message;
         }
       } catch (error) {
         console.error("Could not activate Spotify mode:", error);
@@ -528,17 +668,77 @@
         updateAnimationState();
         renderPausedFrame(true);
       }
+    } else if (mode === "spotify-app") {
+      audio.pause();
+      try {
+        await bridge.setSpotifyActive(false);
+      } catch (error) {
+        console.error("Could not stop Spotify API polling:", error);
+      }
+      PlaybackClock.setSource("spotify-app");
+      try {
+        const result = await bridge.setSpotifyAppActive(true);
+        if (result?.message) spotifyAppLyricsStatus.textContent = result.message;
+      } catch (error) {
+        console.error("Could not activate Spotify desktop monitoring:", error);
+        spotifyAppLyricsStatus.textContent = error.message;
+      }
+      if (spotifyAppTrack && spotifyAppBundle?.status === "found") {
+        Constellation.setLyrics(
+          spotifyAppBundle.lines,
+          Number(spotifyAppTrack.duration_ms) / 1000
+        );
+        updateAnimationState();
+        renderPausedFrame(true);
+      }
     } else {
+      audio.pause();
       try {
         await bridge.setSpotifyActive(false);
       } catch (error) {
         console.error("Could not stop Spotify polling:", error);
       }
-      PlaybackClock.setLocalAudio(audio);
-      if (localTrack && localBundle?.status === "found") {
-        Constellation.setLyrics(localBundle.lines, Number(audio.duration) || 0);
-        updateAnimationState();
-        renderPausedFrame(true);
+      try {
+        await bridge.setSpotifyAppActive(false);
+      } catch (error) {
+        console.error("Could not stop Spotify desktop monitoring:", error);
+      }
+      if (mode === "spotify-web") {
+        PlaybackClock.setSource("spotify-web");
+        try {
+          updateBrowserStatus("spotify-web", await bridge.getBrowserBridgeStatus());
+        } catch (error) {
+          console.error("Could not read browser bridge status:", error);
+          spotifyWebLyricsStatus.textContent = error.message;
+        }
+        if (spotifyWebTrack && spotifyWebBundle?.status === "found") {
+          Constellation.setLyrics(
+            spotifyWebBundle.lines,
+            Number(spotifyWebTrack.duration_ms) / 1000
+          );
+          updateAnimationState();
+          renderPausedFrame(true);
+        }
+      } else if (mode === "youtube") {
+        PlaybackClock.setSource("youtube");
+        try {
+          updateYouTubeStatus(await bridge.getYouTubeBridgeStatus());
+        } catch (error) {
+          console.error("Could not read YouTube bridge status:", error);
+          youtubeLyricsStatus.textContent = error.message;
+        }
+        if (youtubeTrack && youtubeBundle?.status === "found") {
+          Constellation.setLyrics(youtubeBundle.lines, Number(youtubeTrack.duration_ms) / 1000);
+          updateAnimationState();
+          renderPausedFrame(true);
+        }
+      } else {
+        PlaybackClock.setLocalAudio(audio);
+        if (localTrack && localBundle?.status === "found") {
+          Constellation.setLyrics(localBundle.lines, Number(audio.duration) || 0);
+          updateAnimationState();
+          renderPausedFrame(true);
+        }
       }
     }
     scheduleCollapse();
@@ -597,18 +797,36 @@
   document.getElementById("wrong-lyrics").addEventListener("click", () => {
     void showOtherMatches("spotify");
   });
+  document.getElementById("wrong-spotify-app-lyrics").addEventListener("click", () => {
+    void showOtherMatches("spotify-app");
+  });
+  document.getElementById("wrong-spotify-web-lyrics").addEventListener("click", () => {
+    void showOtherMatches("spotify-web");
+  });
+  document.getElementById("wrong-youtube-lyrics").addEventListener("click", () => {
+    void showOtherMatches("youtube");
+  });
   document.getElementById("wrong-local-lyrics").addEventListener("click", () => {
     void showOtherMatches("local");
   });
   document.getElementById("spotify-retry").addEventListener("click", () => {
     void loadLyrics("spotify", { forceSearch: true });
   });
+  document.getElementById("spotify-app-retry").addEventListener("click", () => {
+    void loadLyrics("spotify-app", { forceSearch: true });
+  });
+  document.getElementById("spotify-web-retry").addEventListener("click", () => {
+    void loadLyrics("spotify-web", { forceSearch: true });
+  });
+  document.getElementById("youtube-retry").addEventListener("click", () => {
+    void loadLyrics("youtube", { forceSearch: true });
+  });
   document.getElementById("local-retry").addEventListener("click", () => {
     void loadLyrics("local", { forceSearch: true });
   });
 
   function changeOffset(source, delta) {
-    const track = source === "spotify" ? spotifyTrack : localTrack;
+    const track = sourceTrack(source);
     const id = track?.id || track?.cacheId;
     if (!id) return;
     const next = LyricService.setOffset(id, LyricService.getOffset(id) + delta);
@@ -622,6 +840,24 @@
   );
   document.getElementById("spotify-later").addEventListener("click", () =>
     changeOffset("spotify", 100)
+  );
+  document.getElementById("spotify-app-earlier").addEventListener("click", () =>
+    changeOffset("spotify-app", -100)
+  );
+  document.getElementById("spotify-app-later").addEventListener("click", () =>
+    changeOffset("spotify-app", 100)
+  );
+  document.getElementById("spotify-web-earlier").addEventListener("click", () =>
+    changeOffset("spotify-web", -100)
+  );
+  document.getElementById("spotify-web-later").addEventListener("click", () =>
+    changeOffset("spotify-web", 100)
+  );
+  document.getElementById("youtube-earlier").addEventListener("click", () =>
+    changeOffset("youtube", -100)
+  );
+  document.getElementById("youtube-later").addEventListener("click", () =>
+    changeOffset("youtube", 100)
   );
   document.getElementById("local-earlier").addEventListener("click", () =>
     changeOffset("local", -100)
@@ -709,11 +945,20 @@
   if (bridge) {
     bridge.onPlayback(handleSpotifyPlayback);
     bridge.onSpotifyStatus(updateSpotifyStatus);
+    bridge.onSpotifyAppPlayback(handleSpotifyAppPlayback);
+    bridge.onSpotifyAppStatus(data => updateBrowserStatus("spotify-app", data));
+    bridge.onSpotifyWebPlayback(handleSpotifyWebPlayback);
+    bridge.onSpotifyWebStatus(data => updateBrowserStatus("spotify-web", data));
+    bridge.onYouTubePlayback(handleYouTubePlayback);
+    bridge.onYouTubeStatus(updateYouTubeStatus);
     bridge.onToggleTab(togglePanel);
   } else {
-    console.error("Electron preload bridge is unavailable; Spotify controls are disabled.");
+    console.error("Electron preload bridge is unavailable; playback controls are disabled.");
     document.getElementById("connect-spotify").disabled = true;
     spotifyLyricsStatus.textContent = "Spotify controls require the Electron app.";
+    spotifyAppLyricsStatus.textContent = "Spotify app playback requires the Electron app.";
+    spotifyWebLyricsStatus.textContent = "Browser playback requires the Electron app.";
+    youtubeLyricsStatus.textContent = "YouTube playback controls require the Electron app.";
   }
 
   window.addEventListener("resize", () => {
@@ -729,5 +974,5 @@
   setStatus("");
   updateLocalTrackCard();
   updateLyricsStatus("spotify", null, "Connect Spotify to begin.");
-  void setMode("spotify");
+  void setMode("spotify-app");
 })();

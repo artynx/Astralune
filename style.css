@@ -69,15 +69,17 @@ audio,
 
 .constellation-line {
   fill: none;
-  stroke: rgba(220, 215, 255, 0.85);
-  stroke-width: 1.2;
+  stroke: rgba(245, 242, 255, 0.98);
+  stroke-width: 1.55;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 4px rgba(180, 170, 255, 0.8));
+  filter:
+    drop-shadow(0 0 6px rgba(190, 180, 255, 0.95))
+    drop-shadow(0 0 12px rgba(160, 145, 255, 0.45));
 }
 
 .constellation-cross-link {
-  stroke: rgba(188, 174, 255, 0.7);
-  filter: drop-shadow(0 0 3px rgba(160, 145, 255, 0.55));
+  stroke: rgba(210, 200, 255, 0.92);
+  filter: drop-shadow(0 0 5px rgba(180, 165, 255, 0.8));
 }
 
 .star-container {
@@ -95,9 +97,9 @@ audio,
   width: var(--star-size, 10px);
   height: var(--star-size, 10px);
   border-radius: 50%;
-  opacity: var(--star-opacity, 1);
+  opacity: calc(var(--star-opacity, 1) * 1.15);
   transform: scale(var(--star-scale, 1));
-  filter: brightness(var(--star-glow, 1));
+  filter: brightness(calc(var(--star-glow, 1) * 1.25));
 }
 
 .star-halo,
@@ -124,7 +126,7 @@ audio,
     rgba(75, 43, 136, 0.13) 58%,
     transparent 78%
   );
-  opacity: var(--halo-opacity, 0.16);
+  opacity: calc(var(--halo-opacity, 0.16) * 1.45);
   transform: translate(-50%, -50%) scale(var(--halo-scale, 0.85));
   filter: blur(calc(var(--star-size) * 0.75));
 }
@@ -150,7 +152,7 @@ audio,
     rgba(var(--star-rgb), 0.28) 54%,
     transparent 78%
   );
-  opacity: var(--inner-glow-opacity, 0.2);
+  opacity: calc(var(--inner-glow-opacity, 0.2) * 1.35);
   transform: translate(-50%, -50%) scale(var(--inner-glow-scale, 1));
   filter: blur(calc(var(--star-size) * 0.38));
 }
@@ -197,7 +199,7 @@ audio,
   z-index: 4;
   width: 100%;
   height: 100%;
-  opacity: var(--spike-opacity, 0.2);
+  opacity: calc(var(--spike-opacity, 0.2) * 1.35);
   transform: translate(-50%, -50%) scale(var(--spike-scale, 1));
 }
 
@@ -211,9 +213,9 @@ audio,
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(var(--star-rgb), 0.26) 28%,
+    rgba(var(--star-rgb), 0.38) 28%,
     rgba(255, 255, 255, 0.9) 50%,
-    rgba(var(--star-rgb), 0.26) 72%,
+    rgba(var(--star-rgb), 0.38) 72%,
     transparent
   );
   filter: blur(0.25px);
@@ -230,9 +232,9 @@ audio,
   background: linear-gradient(
     180deg,
     transparent,
-    rgba(var(--star-rgb), 0.26) 28%,
+    rgba(var(--star-rgb), 0.38) 28%,
     rgba(255, 255, 255, 0.9) 50%,
-    rgba(var(--star-rgb), 0.26) 72%,
+    rgba(var(--star-rgb), 0.38) 72%,
     transparent
   );
 }
@@ -260,14 +262,17 @@ audio,
   z-index: 4;
   left: var(--label-x, 0);
   top: var(--label-y, 0);
-  color: rgba(255, 255, 255, 0.95);
+  color: #fff;
   font-family: "Josefin Sans", "Segoe UI", sans-serif;
   font-size: 20px;
-  font-weight: 300;
+  font-weight: 400;
   letter-spacing: 1px;
   white-space: nowrap;
-  text-shadow: 0 0 12px rgba(200, 190, 255, 0.65);
-  opacity: var(--label-opacity, 0.76);
+  text-shadow:
+    0 0 8px rgba(230, 225, 255, 0.95),
+    0 0 18px rgba(190, 175, 255, 0.85),
+    0 0 30px rgba(155, 130, 255, 0.5);
+  opacity: calc(var(--label-opacity, 0.76) * 1.2);
   transform: translate(-50%, -50%) scale(var(--label-scale, 0.8));
   transform-origin: center;
   filter: blur(var(--label-blur, 0));
@@ -419,7 +424,7 @@ body.lyrics-active #music-tab:not(.force-visible) {
 
 .mode-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   margin-bottom: 12px;
   padding: 3px;
@@ -647,6 +652,17 @@ body.lyrics-active #music-tab:not(.force-visible) {
 .file-picker {
   color: rgba(230, 222, 255, 0.65);
   font-size: 10px;
+}
+
+.integration-help {
+  margin: 0;
+  color: rgba(230, 222, 255, 0.65);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.integration-help code {
+  color: #e8ddff;
 }
 
 #audio-file {

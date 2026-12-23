@@ -3,16 +3,28 @@
 
   let source = "spotify";
   let audioElement = null;
-  let spotifyPlayback = null;
-  let lastSpotifySnapshot = null;
+  const externalPlayback = {
+    spotify: null,
+    "spotify-app": null,
+    "spotify-web": null,
+    youtube: null
+  };
+  const lastSnapshots = {
+    spotify: null,
+    "spotify-app": null,
+    "spotify-web": null,
+    youtube: null
+  };
 
   function setSource(nextSource) {
-    if (nextSource !== "spotify" && nextSource !== "local") {
+    if (!["spotify", "spotify-app", "spotify-web", "youtube", "local"].includes(nextSource)) {
       throw new TypeError(`Unsupported playback source: ${nextSource}`);
     }
     source = nextSource;
-    lastSpotifySnapshot = null;
-    spotifyPlayback = null;
+    Object.keys(lastSnapshots).forEach(key => {
+      lastSnapshots[key] = null;
+      externalPlayback[key] = null;
+    });
   }
 
   function setLocalAudio(audio) {
@@ -25,29 +37,45 @@
   }
 
   function updateSpotify(playback) {
-    spotifyPlayback = playback || null;
-    source = "spotify";
+    return updateExternalPlayback("spotify", playback);
+  }
 
+  function updateYouTube(playback) {
+    return updateExternalPlayback("youtube", playback);
+  }
+
+  function updateSpotifyWeb(playback) {
+    return updateExternalPlayback("spotify-web", playback);
+  }
+
+  function updateSpotifyApp(playback) {
+    return updateExternalPlayback("spotify-app", playback);
+  }
+
+  function updateExternalPlayback(nextSource, playback) {
+    externalPlayback[nextSource] = playback || null;
+    source = nextSource;
     const trackId = String(playback?.item?.id || "");
     const position = typeof playback?.progress_ms === "number"
       ? playback.progress_ms / 1000
       : null;
     const receivedAt = Number(playback?.received_at);
+    const lastSnapshot = lastSnapshots[nextSource];
     let seeked = true;
 
     if (
       position !== null &&
       Number.isFinite(receivedAt) &&
-      lastSpotifySnapshot?.trackId === trackId
+      lastSnapshot?.trackId === trackId
     ) {
-      const elapsed = lastSpotifySnapshot.isPlaying
-        ? Math.max(0, receivedAt - lastSpotifySnapshot.receivedAt) / 1000
+      const elapsed = lastSnapshot.isPlaying
+        ? Math.max(0, receivedAt - lastSnapshot.receivedAt) / 1000
         : 0;
-      const predicted = lastSpotifySnapshot.position + elapsed;
+      const predicted = lastSnapshot.position + elapsed;
       seeked = Math.abs(position - predicted) > 1.5;
     }
 
-    lastSpotifySnapshot = position !== null && Number.isFinite(receivedAt)
+    lastSnapshots[nextSource] = position !== null && Number.isFinite(receivedAt)
       ? {
         trackId,
         position,
@@ -72,7 +100,7 @@
       };
     }
 
-    const playback = spotifyPlayback;
+    const playback = externalPlayback[source];
     const valid = Boolean(
       playback?.can_render &&
       typeof playback.progress_ms === "number" &&
@@ -98,7 +126,14 @@
   }
 
   function currentTrack() {
-    if (source === "spotify") return spotifyPlayback?.item || null;
+    if (
+      source === "spotify" ||
+      source === "spotify-app" ||
+      source === "spotify-web" ||
+      source === "youtube"
+    ) {
+      return externalPlayback[source]?.item || null;
+    }
     return audioElement?.dataset.track || null;
   }
 
@@ -107,6 +142,9 @@
     read,
     setLocalAudio,
     setSource,
-    updateSpotify
+    updateSpotify,
+    updateSpotifyApp,
+    updateSpotifyWeb,
+    updateYouTube
   });
 })();

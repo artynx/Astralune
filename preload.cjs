@@ -21,6 +21,15 @@ contextBridge.exposeInMainWorld("musicBridge", Object.freeze({
   setSpotifyActive(active) {
     return ipcRenderer.invoke("spotify:set-active", Boolean(active));
   },
+  setSpotifyAppActive(active) {
+    return ipcRenderer.invoke("spotify-app:set-active", Boolean(active));
+  },
+  getYouTubeBridgeStatus() {
+    return ipcRenderer.invoke("youtube:get-bridge-status");
+  },
+  getBrowserBridgeStatus() {
+    return ipcRenderer.invoke("youtube:get-bridge-status");
+  },
   setInteractive(interactive) {
     return ipcRenderer.invoke("music:set-interactive", Boolean(interactive));
   },
@@ -29,6 +38,24 @@ contextBridge.exposeInMainWorld("musicBridge", Object.freeze({
   },
   onSpotifyStatus(callback) {
     return subscribe("spotify:status", callback);
+  },
+  onSpotifyAppPlayback(callback) {
+    return subscribe("spotify-app:playback", callback);
+  },
+  onSpotifyAppStatus(callback) {
+    return subscribe("spotify-app:status", callback);
+  },
+  onYouTubePlayback(callback) {
+    return subscribe("youtube:playback", callback);
+  },
+  onSpotifyWebPlayback(callback) {
+    return subscribe("spotify-web:playback", callback);
+  },
+  onSpotifyWebStatus(callback) {
+    return subscribe("spotify-web:status", callback);
+  },
+  onYouTubeStatus(callback) {
+    return subscribe("youtube:status", callback);
   },
   onToggleTab(callback) {
     return subscribe("music:toggle-tab", callback);

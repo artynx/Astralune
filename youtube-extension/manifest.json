@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Lyric Constellations Browser Bridge",
+  "version": "1.1.0",
+  "description": "Sends Spotify and YouTube browser playback position to Lyric Constellations on this computer.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAmBdjD94F2PcYQEnwscCzBLm+rOYWgBE6Aj7xX+9dfPpsZYmACCcGt35kUSPNusIDbNNUMQRH2WRqfFvP8Py8st+LroxWdna1RM1E/eH/7vloC1sFsUsb4u9SUyIayalETR6uwjXxdwxzzBi/pSvf9Gb8r6+T8owN7GmTFITkNH+ovjedwRfKVAAkMEPpNbI9YOkw7NALeGGXlojYU5a4gYuQUKeVhALYlEdgJXRL6/qlLsq1ezsY4jCRuQAlUS75TkkJG5w1ebphf/BW53JSDrctAp23VevLraUpZxS/wJZtzeW70+kW4FkxC6gFgx6DpCD0LLrLxrWfsPRa7aN4CQIDAQAB",
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://open.spotify.com/*"
+      ],
+      "js": [
+        "spotify-content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  }
+}

@@ -35,13 +35,23 @@
       </header>
 
       <nav class="mode-tabs" aria-label="Playback source">
-        <button class="mode-tab selected" type="button" data-mode="spotify"
-          aria-pressed="true">Spotify</button>
+        <button class="mode-tab" type="button" data-mode="spotify"
+          aria-pressed="false">Spotify API</button>
+        <button class="mode-tab selected" type="button" data-mode="spotify-app"
+          aria-pressed="true">Spotify App</button>
+        <button class="mode-tab" type="button" data-mode="spotify-web"
+          aria-pressed="false">Spotify Web</button>
+        <button class="mode-tab" type="button" data-mode="youtube"
+          aria-pressed="false">YouTube</button>
         <button class="mode-tab" type="button" data-mode="local"
           aria-pressed="false">Local file</button>
       </nav>
 
-      <section id="spotify-mode-panel" class="mode-panel">
+      <section id="spotify-mode-panel" class="mode-panel" hidden>
+        <p class="integration-help">
+          This mode uses Spotify's Web API. For browser playback without an API
+          connection, use <code>Spotify Web</code> instead.
+        </p>
         <div class="action-row">
           <button id="connect-spotify" class="primary-button" type="button">
             Connect Spotify
@@ -83,6 +93,127 @@
           <button id="spotify-earlier" type="button" aria-label="Lyrics earlier by 100 milliseconds">−</button>
           <output id="spotify-offset">0 ms</output>
           <button id="spotify-later" type="button" aria-label="Lyrics later by 100 milliseconds">+</button>
+        </div>
+      </section>
+
+      <section id="spotify-app-mode-panel" class="mode-panel" hidden>
+        <p class="integration-help">
+          Reads the installed Spotify player's Windows media session. No
+          Spotify Web API or Premium subscription is needed, but Spotify must
+          allow your account to play the track.
+        </p>
+        <div class="track-card">
+          <div class="track-copy">
+            <strong id="spotify-app-track-title">No Spotify app track detected</strong>
+            <span id="spotify-app-track-artist"></span>
+            <span id="spotify-app-track-album"></span>
+          </div>
+          <span id="spotify-app-playback-state" class="playback-state">Waiting</span>
+        </div>
+        <div class="progress-readout" aria-label="Spotify app playback progress">
+          <div class="progress-track"><span id="spotify-app-progress-fill"></span></div>
+          <div class="time-row">
+            <span id="spotify-app-current-time">0:00</span>
+            <span id="spotify-app-duration">0:00</span>
+          </div>
+        </div>
+        <div class="lyrics-status-row">
+          <span id="spotify-app-lyrics-status">Select this mode to connect to the Spotify app.</span>
+          <button id="wrong-spotify-app-lyrics" class="text-button" type="button" hidden>
+            Wrong lyrics?
+          </button>
+        </div>
+        <button id="spotify-app-retry" class="text-button retry-button" type="button" hidden>
+          Wrong match? Try again
+        </button>
+        <div id="spotify-app-match-list" class="match-list" hidden></div>
+        <div class="offset-controls">
+          <span>Lyrics timing</span>
+          <button id="spotify-app-earlier" type="button" aria-label="Lyrics earlier by 100 milliseconds">−</button>
+          <output id="spotify-app-offset">0 ms</output>
+          <button id="spotify-app-later" type="button" aria-label="Lyrics later by 100 milliseconds">+</button>
+        </div>
+      </section>
+
+      <section id="spotify-web-mode-panel" class="mode-panel" hidden>
+        <p class="integration-help">
+          This mode follows Spotify playback already open in a Chrome or Edge
+          tab. Load the app's <code>youtube-extension</code> folder from
+          <code>Extensions</code> → <code>Developer mode</code> →
+          <code>Load unpacked</code>, then play music at
+          <code>open.spotify.com</code>. It does not use the Spotify Web API
+          or unlock playback that Spotify restricts.
+        </p>
+        <div class="track-card">
+          <div class="track-copy">
+            <strong id="spotify-web-track-title">No Spotify track detected</strong>
+            <span id="spotify-web-track-artist"></span>
+            <span id="spotify-web-track-album"></span>
+          </div>
+          <span id="spotify-web-playback-state" class="playback-state">Waiting</span>
+        </div>
+        <div class="progress-readout" aria-label="Spotify browser playback progress">
+          <div class="progress-track"><span id="spotify-web-progress-fill"></span></div>
+          <div class="time-row">
+            <span id="spotify-web-current-time">0:00</span>
+            <span id="spotify-web-duration">0:00</span>
+          </div>
+        </div>
+        <div class="lyrics-status-row">
+          <span id="spotify-web-lyrics-status">Install the browser extension to follow a Spotify tab.</span>
+          <button id="wrong-spotify-web-lyrics" class="text-button" type="button" hidden>
+            Wrong lyrics?
+          </button>
+        </div>
+        <button id="spotify-web-retry" class="text-button retry-button" type="button" hidden>
+          Wrong match? Try again
+        </button>
+        <div id="spotify-web-match-list" class="match-list" hidden></div>
+        <div class="offset-controls">
+          <span>Lyrics timing</span>
+          <button id="spotify-web-earlier" type="button" aria-label="Lyrics earlier by 100 milliseconds">−</button>
+          <output id="spotify-web-offset">0 ms</output>
+          <button id="spotify-web-later" type="button" aria-label="Lyrics later by 100 milliseconds">+</button>
+        </div>
+      </section>
+
+      <section id="youtube-mode-panel" class="mode-panel" hidden>
+        <p class="integration-help">
+          In Chrome or Edge, open <code>Extensions</code>, turn on
+          <code>Developer mode</code>, choose <code>Load unpacked</code>, and
+          select this app's <code>youtube-extension</code> folder. Then play a
+          YouTube video in a browser tab. No Premium account is needed.
+        </p>
+        <div class="track-card">
+          <div class="track-copy">
+            <strong id="youtube-track-title">No YouTube video detected</strong>
+            <span id="youtube-track-artist"></span>
+            <span id="youtube-track-album"></span>
+          </div>
+          <span id="youtube-playback-state" class="playback-state">Waiting</span>
+        </div>
+        <div class="progress-readout" aria-label="YouTube playback progress">
+          <div class="progress-track"><span id="youtube-progress-fill"></span></div>
+          <div class="time-row">
+            <span id="youtube-current-time">0:00</span>
+            <span id="youtube-duration">0:00</span>
+          </div>
+        </div>
+        <div class="lyrics-status-row">
+          <span id="youtube-lyrics-status">Install the browser extension to follow a YouTube tab.</span>
+          <button id="wrong-youtube-lyrics" class="text-button" type="button" hidden>
+            Wrong lyrics?
+          </button>
+        </div>
+        <button id="youtube-retry" class="text-button retry-button" type="button" hidden>
+          Wrong match? Try again
+        </button>
+        <div id="youtube-match-list" class="match-list" hidden></div>
+        <div class="offset-controls">
+          <span>Lyrics timing</span>
+          <button id="youtube-earlier" type="button" aria-label="Lyrics earlier by 100 milliseconds">−</button>
+          <output id="youtube-offset">0 ms</output>
+          <button id="youtube-later" type="button" aria-label="Lyrics later by 100 milliseconds">+</button>
         </div>
       </section>
 
